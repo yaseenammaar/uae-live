@@ -8,6 +8,7 @@
     "traffic": true,
     "secrets": true,
     "trails": true,
+    "offroad": true,
     "directions": true,
     "tripPlanner": false,
     "manualStart": true,

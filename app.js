@@ -16,7 +16,7 @@
   // ---------- Feature flags (edited from admin.html, stored in config/features.json) ----------
   const FEAT = {
     radar: true, heat: true, storm: true, clouds: true, flights: true, traffic: true, secrets: true,
-    trails: true, directions: true, tripPlanner: true, manualStart: true, cities: true, rightNow: true, themeToggle: true,
+    trails: true, offroad: true, directions: true, tripPlanner: true, manualStart: true, cities: true, rightNow: true, themeToggle: true,
   };
   let BANNER = "";
   const featuresReady = fetch(`config/features.json?t=${Date.now()}`, { cache: "no-store" })
@@ -29,7 +29,8 @@
         const q = new URLSearchParams(location.search).get("flags");
         if (q) { const o = JSON.parse(q); Object.assign(FEAT, o.flags || {}); if ("banner" in o) BANNER = o.banner; }
       } catch (_) {}
-      for (const k of ["radar", "heat", "storm", "clouds", "flights", "traffic", "secrets"]) if (!FEAT[k]) state.on[k] = false;
+      for (const k of ["radar", "heat", "storm", "clouds", "flights", "traffic", "secrets", "offroad"]) if (!FEAT[k]) state.on[k] = false;
+      if (!FEAT.trails) state.on.hikes = false;
       document.querySelectorAll("[data-feature]").forEach((el) => {
         const off = el.dataset.feature.split(" ").some((k) => FEAT[k] === false);
         el.toggleAttribute("data-off", off);
@@ -145,6 +146,8 @@
     { id: "heat", label: "Heat", grid: true, icon: '<path d="M14 14.8V4a2 2 0 0 0-4 0v10.8a4 4 0 1 0 4 0z"/>' },
     { id: "storm", label: "Storm risk", grid: true, icon: '<path d="M7 16a4 4 0 0 1-.9-7.9A6 6 0 0 1 17.7 9 3.5 3.5 0 0 1 17.5 16"/><path d="M13 12l-2 4h3l-2 4"/>' },
     { id: "clouds", label: "Clouds", grid: true, icon: '<path d="M7 18a4.5 4.5 0 0 1-.9-8.9A6 6 0 0 1 17.7 10 4 4 0 0 1 17 18z"/>' },
+    { id: "hikes", flag: "trails", label: "Trails", icon: '<path d="M8.5 3.5c1.6 0 2.4 1.9 2.4 3.8S10 11 8.5 11 6 9.2 6 7.3s.9-3.8 2.5-3.8z"/><path d="M7 14h3"/><path d="M15.5 9.5c1.6 0 2.4 1.9 2.4 3.8S17 17 15.5 17 13 15.2 13 13.3s.9-3.8 2.5-3.8z"/><path d="M14 20h3"/>' },
+    { id: "offroad", label: "4x4", icon: '<path d="M3 15v-4l2.5-4.5h8L16 11h4.5l.5 4"/><circle cx="7" cy="16" r="2.2"/><circle cx="17" cy="16" r="2.2"/><path d="M9.2 16h5.6M5.5 11H16"/>' },
     { id: "secrets", label: "Secrets", icon: '<path d="M12 3l2.2 6.8L21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2z"/>' },
     { id: "traffic", label: "Traffic", icon: '<rect x="7" y="2" width="10" height="20" rx="3"/><circle cx="12" cy="7" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="17" r="1.5"/>' },
   ];
@@ -168,7 +171,7 @@
   };
 
   const state = {
-    on: { radar: true, flights: SERVER, heat: false, storm: false, clouds: false, secrets: true, traffic: false },
+    on: { hikes: true, offroad: true, radar: true, flights: SERVER, heat: false, storm: false, clouds: false, secrets: true, traffic: false },
     secrets: [], secretTag: null, secret: null,
     trafficAvailable: false,
     grid: null, // { temp:[], cape:[], cloud:[] }
@@ -349,6 +352,38 @@
     })) };
   }
 
+  // Rough outline of the UAE (land + near islands) used for the soft mask.
+  const UAE_OUTLINE = [[51.58, 24.05], [51.6, 24.3], [52.3, 24.55], [54.2, 25.25], [55.5, 25.75], [56.0, 26.1], [56.1, 26.1],
+    [56.4, 25.65], [56.38, 25.1], [56.25, 24.8], [55.95, 24.0], [55.5, 23.0], [55.2, 22.7], [52.6, 22.63]];
+  function convexHull(pts) {
+    const p = [...pts].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+    const lo = [], hi = [];
+    for (const q of p) { while (lo.length > 1 && cross(lo.at(-2), lo.at(-1), q) <= 0) lo.pop(); lo.push(q); }
+    for (const q of p.reverse()) { while (hi.length > 1 && cross(hi.at(-2), hi.at(-1), q) <= 0) hi.pop(); hi.push(q); }
+    return lo.slice(0, -1).concat(hi.slice(0, -1));
+  }
+  // The outline grown by r degrees with round corners (hull of circles around each vertex).
+  function grow(r) {
+    const pts = [];
+    for (const [x, y] of UAE_OUTLINE) {
+      const k = 1 / Math.cos((y * Math.PI) / 180);
+      for (let i = 0; i < 20; i++) { const a = (i / 20) * Math.PI * 2; pts.push([x + Math.cos(a) * r * k, y + Math.sin(a) * r]); }
+    }
+    const h = convexHull(pts);
+    // Holes wind opposite to the outer ring.
+    return [...h.reverse(), h[0]];
+  }
+  function focusMask(target) {
+    const N = 12;
+    const a = 1 - Math.pow(1 - target, 1 / N); // N stacked layers add up to `target`
+    const world = [[-180, -85], [180, -85], [180, 85], [-180, 85], [-180, -85]];
+    return { type: "FeatureCollection", features: Array.from({ length: N }, (_, i) => ({
+      type: "Feature", properties: { a },
+      geometry: { type: "Polygon", coordinates: [world, grow(0.12 + i * 0.1)] },
+    })) };
+  }
+
   function circlePoly(lon, lat, km, n = 64) {
     const pts = [];
     for (let i = 0; i <= n; i++) {
@@ -381,15 +416,9 @@
     }
     if (!map.hasImage("plane")) map.addImage("plane", makePlaneIcon(), { sdf: true, pixelRatio: 2 });
 
-    // Dim the world outside the UAE a touch
-    map.addSource("focus", {
-      type: "geojson",
-      data: { type: "Feature", geometry: { type: "Polygon", coordinates: [
-        [[-180, -85], [180, -85], [180, 85], [-180, 85], [-180, -85]],
-        [[50.5, 21.5], [57.5, 21.5], [57.5, 27], [50.5, 27], [50.5, 21.5]],
-      ] } },
-    });
-    map.addLayer({ id: "focus", type: "fill", source: "focus", paint: { "fill-color": t.mask[0], "fill-opacity": t.mask[1] } }, beforeLabels);
+    // Dim the world outside the UAE, fading in softly with distance (stacked rounded rings, no hard edge)
+    map.addSource("focus", { type: "geojson", data: focusMask(t.mask[1]) });
+    map.addLayer({ id: "focus", type: "fill", source: "focus", paint: { "fill-color": t.mask[0], "fill-opacity": ["get", "a"], "fill-antialias": false } }, beforeLabels);
 
     // Emirates: colour fill + doodle pattern + outline
     map.addSource("emirates", { type: "geojson", data: emiratesData || emptyFC() });
@@ -491,6 +520,8 @@
       paint: { "circle-radius": 7, "circle-color": "#ffffff", "circle-stroke-width": 4, "circle-stroke-color": ["coalesce", ["get", "color"], "#4f7cff"] },
     });
 
+    addRouteLayers(t);
+
     // Trip itinerary: one coloured line per day, numbered stops
     map.addSource("trip", { type: "geojson", data: state.trip?.fc || emptyFC() });
     map.addLayer({
@@ -584,6 +615,15 @@
       const f = e.features && e.features[0];
       if (f) selectSecret(f.properties.id);
     });
+    for (const l of ["route-hit", "route-heads"]) {
+      map.on("click", l, (e) => {
+        if (picking || state.playing) return;
+        const f = e.features && e.features[0];
+        if (f) selectTrail(f.properties.id);
+      });
+      map.on("mouseenter", l, () => (map.getCanvas().style.cursor = "pointer"));
+      map.on("mouseleave", l, () => (map.getCanvas().style.cursor = ""));
+    }
     map.on("click", "trip-stops", (e) => {
       if (picking) return;
       const f = e.features && e.features[0];
@@ -597,8 +637,9 @@
     map.on("mouseleave", "flights", () => (map.getCanvas().style.cursor = ""));
     map.on("click", (e) => {
       if (picking) return;
-      const hits = map.queryRenderedFeatures(e.point, { layers: ["flights", "secrets", "trip-stops"].filter((l) => map.getLayer(l)) });
-      if (hits.length) return;
+      const hits = map.queryRenderedFeatures(e.point, { layers: ["flights", "secrets", "trip-stops", "route-hit", "route-heads"].filter((l) => map.getLayer(l)) });
+      if (hits.length || state.playing) return;
+      if (state.trail) { selectTrail(null); return; }
       if (state.selected) selectFlight(null);
       else if (state.city) selectCity(null);
       else if (state.secret) selectSecret(null);
@@ -643,7 +684,7 @@
     wrap.appendChild(tb);
     tb.toggleAttribute("data-off", !FEAT.tripPlanner);
     for (const l of LAYERS) {
-      if (FEAT[l.id] === false) continue;
+      if (FEAT[l.flag || l.id] === false) continue;
       const b = document.createElement("button");
       b.className = "chip";
       b.dataset.id = l.id;
@@ -682,6 +723,7 @@
     if (map.getLayer("secrets")) map.setLayoutProperty("secrets", "visibility", state.on.secrets ? "visible" : "none");
     applySecretFilter();
     applyTripDay();
+    applyRouteLayers();
     if (!state.on.secrets && state.secret) selectSecret(null);
     showRadarFrame(state.radar.idx);
     $("#radar-player").classList.toggle("disabled", !state.on.radar);
@@ -928,6 +970,8 @@
     $("#peek-city").hidden = which !== "city";
     $("#peek-secret").hidden = which !== "secret";
     $("#peek-route").hidden = which !== "route";
+    $("#peek-trail").hidden = which !== "trail";
+    if (which !== "trail" && which !== "route" && state.trail) { stopPlay(); state.trail = null; applyRouteLayers(); renderTrailList(); }
     measurePeek();
   }
   $("#cp-close").addEventListener("click", (e) => { e.stopPropagation(); selectCity(null); });
@@ -1231,7 +1275,7 @@
     if (e.button !== undefined && e.button !== 0) return;
     const fromContent = content.contains(e.target);
     if (fromContent && sheet.state === "full" && content.scrollTop > 0) return;
-    if (e.target.closest("input[type=range], .cities, .secret-tags")) return;
+    if (e.target.closest("input[type=range], .cities, .secret-tags, .trail-list")) return;
     drag = { startY: e.clientY, y0: sheet.y, startState: sheet.state, moved: false, fromContent, samples: [{ y: e.clientY, t: e.timeStamp }], id: e.pointerId };
   }
   function onMove(e) {
@@ -1411,11 +1455,11 @@
   };
   const fmtDist = (m) => (m < 950 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(m < 20000 ? 1 : 0)} km`);
 
-  async function startDirections(secretId, mode = "car") {
-    const x = state.secrets.find((s) => s.id === secretId);
+  async function startDirections(target, mode = "car") {
+    const x = typeof target === "object" ? target : state.secrets.find((s) => s.id === target);
     if (!x) return;
-    const color = EMIRATES[x.emirate].color;
-    state.route = { id: x.id, mode, geojson: null };
+    const color = x.color || EMIRATES[x.emirate].color;
+    state.route = { id: x.id, mode, geojson: null, target: x };
     $("#peek-route").style.setProperty("--c", color);
     $("#rt-to").textContent = x.name;
     $("#rt-from").textContent = "Finding your location…";
@@ -1458,11 +1502,11 @@
   }
 
   function clearRoute(backToSecret = true) {
-    const id = state.route?.id;
+    const tgt = state.route?.target;
     state.route = null;
     map.getSource("route")?.setData(emptyFC());
     $("#route-steps-wrap").hidden = true;
-    if (backToSecret && id) selectSecret(id);
+    if (backToSecret && tgt) tgt.isTrail ? selectTrail(tgt.trailId) : selectSecret(tgt.id);
   }
 
   const TURN_ICONS = {
@@ -1515,17 +1559,331 @@
   $("#rt-from-btn").addEventListener("click", async (e) => {
     e.stopPropagation();
     const r = state.route;
-    if (r && (await chooseStart())) startDirections(r.id, r.mode);
+    if (r && (await chooseStart())) startDirections(r.target, r.mode);
   });
   $("#rt-close").addEventListener("click", (e) => { e.stopPropagation(); clearRoute(true); });
   document.querySelectorAll("#rt-modes .stag").forEach((b) => b.addEventListener("click", (e) => {
     e.stopPropagation();
-    if (state.route && state.route.mode !== b.dataset.mode) startDirections(state.route.id, b.dataset.mode);
+    if (state.route && state.route.mode !== b.dataset.mode) startDirections(state.route.target, b.dataset.mode);
   }));
 
   function renderEmirateKey() {
     $("#emirate-key").innerHTML = Object.values(EMIRATES).map((e) =>
       `<div class="ekey" style="--c:${e.color}"><i></i><div><b>${e.name}</b><span>${e.spec}</span></div></div>`).join("");
+  }
+
+  // ---------- Trails & 4x4 routes ----------
+  const LEVEL_COLORS = { Easy: "#3FA45B", Moderate: "#2E86D4", Medium: "#D9952B", Challenging: "#EE7436", Hard: "#E8577E" };
+  const LEVEL_N = { Easy: 1, Moderate: 2, Medium: 2, Challenging: 3, Hard: 4 };
+  const SAND = "#C77D2E";
+  const KINDS = {
+    hike: { label: "Hike", verb: "Walk it", d: "M8.5 3.5c1.6 0 2.4 1.9 2.4 3.8S10 11 8.5 11 6 9.2 6 7.3s.9-3.8 2.5-3.8z M7 14h3 M15.5 9.5c1.6 0 2.4 1.9 2.4 3.8S17 17 15.5 17 13 15.2 13 13.3s.9-3.8 2.5-3.8z M14 20h3" },
+    bike: { label: "Bike", verb: "Ride it", d: "M6 17.5a3.5 3.5 0 1 0 0-.01z M18 17.5a3.5 3.5 0 1 0 0-.01z M6 17.5l4-7h5l3 7 M10 10.5 8.5 7H7 M15 10.5l-1.5-3H16" },
+    "4x4": { label: "4x4", verb: "Drive it", d: "M3 15v-4l2.5-4.5h8L16 11h4.5l.5 4 M7 13.8a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.4z M17 13.8a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.4z M5.5 11H16" },
+  };
+  const kindIcon = (k) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${KINDS[k].d.split(" M").map((d, i) => `<path d="${i ? "M" + d : d}"/>`).join("")}</svg>`;
+  const trailColor = (p) => (p.kind === "4x4" ? SAND : LEVEL_COLORS[p.level] || "#2E86D4");
+  state.trails = []; state.trail = null; state.playing = null; state.trailTag = "";
+
+  const routesReady = Promise.all([fetch("data/routes.geojson").then((r) => r.json()), featuresReady]).then(([fc]) => {
+    state.trails = fc.features.filter((f) => (f.properties.kind === "4x4" ? FEAT.offroad : FEAT.trails));
+    map.getSource("routes")?.setData(routesFC());
+    map.getSource("route-heads")?.setData(headsFC());
+    renderTrailList();
+  }).catch(() => {});
+
+  function routesFC() {
+    const out = [];
+    for (const f of state.trails) {
+      const p = f.properties, color = trailColor(p);
+      out.push({ type: "Feature", properties: { id: p.id, kind: p.kind, color, main: true }, geometry: f.geometry });
+      for (const l of p.extra || []) out.push({ type: "Feature", properties: { id: p.id, kind: p.kind, color, main: false }, geometry: { type: "LineString", coordinates: l } });
+    }
+    return { type: "FeatureCollection", features: out };
+  }
+  function headsFC() {
+    return { type: "FeatureCollection", features: state.trails.map((f) => {
+      const p = f.properties;
+      return { type: "Feature", properties: { id: p.id, kind: p.kind, name: p.name, icon: `rt-${p.kind}-${trailColor(p).slice(1)}` }, geometry: { type: "Point", coordinates: f.geometry.coordinates[0] } };
+    }) };
+  }
+  function makePathBadge(d, color) {
+    const S = 64, cv = document.createElement("canvas");
+    cv.width = cv.height = S;
+    const g = cv.getContext("2d");
+    // rounded-square "trail sign" so it reads differently from round secret pins
+    const r = 16, m = 4;
+    g.beginPath(); g.moveTo(m + r, m); g.arcTo(S - m, m, S - m, S - m, r); g.arcTo(S - m, S - m, m, S - m, r); g.arcTo(m, S - m, m, m, r); g.arcTo(m, m, S - m, m, r); g.closePath();
+    g.fillStyle = color; g.fill(); g.lineWidth = 4; g.strokeStyle = "#ffffff"; g.stroke();
+    g.save(); g.translate(S / 2, S / 2); g.scale(1.25, 1.25); g.translate(-12, -12);
+    g.strokeStyle = "#ffffff"; g.lineWidth = 2.2; g.lineCap = g.lineJoin = "round";
+    for (const part of d.split(" M")) g.stroke(new Path2D(part.startsWith("M") ? part : "M" + part));
+    g.restore();
+    const img = g.getImageData(0, 0, S, S);
+    return { width: S, height: S, data: new Uint8Array(img.data.buffer) };
+  }
+
+  function addRouteLayers(t) {
+    const dark = state.theme === "dark";
+    for (const k of Object.keys(KINDS)) for (const c of [...Object.values(LEVEL_COLORS), SAND]) {
+      const id = `rt-${k}-${c.slice(1)}`;
+      if (!map.hasImage(id)) map.addImage(id, makePathBadge(KINDS[k].d, c), { pixelRatio: 2 });
+    }
+    map.addSource("routes", { type: "geojson", data: routesFC(), lineMetrics: true });
+    map.addSource("route-heads", { type: "geojson", data: headsFC() });
+    const round = { "line-cap": "round", "line-join": "round" };
+    const z = (a, b) => ["interpolate", ["linear"], ["zoom"], 8, a, 15, b];
+    const isRoad = ["==", ["get", "kind"], "4x4"], isPath = ["!=", ["get", "kind"], "4x4"];
+    map.addLayer({ id: "route-glow", type: "line", source: "routes", filter: ["==", ["get", "id"], ""], layout: round,
+      paint: { "line-color": ["get", "color"], "line-width": z(10, 26), "line-blur": z(6, 14), "line-opacity": 0.55 } });
+    // 4x4: a sandy band with two tyre tracks on it
+    map.addLayer({ id: "offroad-band", type: "line", source: "routes", filter: isRoad, layout: round,
+      paint: { "line-color": "#E9BE72", "line-opacity": 0.75, "line-width": z(4, 18) } });
+    for (const side of [-1, 1]) map.addLayer({ id: `offroad-tyre-${side < 0 ? "l" : "r"}`, type: "line", source: "routes", filter: isRoad,
+      paint: { "line-color": "#6b4423", "line-width": z(0.8, 2.6), "line-offset": z(side * 0.9, side * 4.5), "line-dasharray": [1.4, 0.7] } });
+    // Hikes & bike trails: soft base + bright "marching ants" on top
+    map.addLayer({ id: "hike-casing", type: "line", source: "routes", filter: isPath, layout: round,
+      paint: { "line-color": dark ? "#0b0c10" : "#ffffff", "line-width": z(3.5, 10), "line-opacity": 0.9 } });
+    map.addLayer({ id: "hike-base", type: "line", source: "routes", filter: isPath, layout: round,
+      paint: { "line-color": ["get", "color"], "line-width": z(2, 6), "line-opacity": 0.4 } });
+    map.addLayer({ id: "hike-line", type: "line", source: "routes", filter: isPath,
+      paint: { "line-color": ["get", "color"], "line-width": z(2, 6), "line-dasharray": ANTS[0] } });
+    // Selected route draws itself in; also used for the fly-along progress
+    map.addLayer({ id: "route-progress", type: "line", source: "routes", filter: ["==", ["get", "id"], ""], layout: round,
+      paint: { "line-width": z(3, 8), "line-gradient": ["step", ["line-progress"], "#ffffff", 0, "rgba(0,0,0,0)"] } });
+    map.addLayer({ id: "route-hit", type: "line", source: "routes", paint: { "line-color": "#000", "line-width": 22, "line-opacity": 0 } });
+    map.addLayer({ id: "route-heads", type: "symbol", source: "route-heads",
+      layout: { "icon-image": ["get", "icon"], "icon-size": ["interpolate", ["linear"], ["zoom"], 6, 0.55, 10, 0.85, 14, 1.1], "icon-allow-overlap": true,
+        "text-field": ["step", ["zoom"], "", 10.5, ["get", "name"]], "text-font": ["Noto Sans Bold"], "text-size": 12, "text-offset": [0, 1.5], "text-anchor": "top", "text-optional": true },
+      paint: { "text-color": t.planeText, "text-halo-color": t.planeHalo, "text-halo-width": 1.4 } });
+  }
+
+  function applyRouteLayers() {
+    if (!map.getLayer("hike-line")) return;
+    const v = (on) => (on ? "visible" : "none");
+    for (const id of ["hike-casing", "hike-base", "hike-line"]) map.setLayoutProperty(id, "visibility", v(state.on.hikes));
+    for (const id of ["offroad-band", "offroad-tyre-l", "offroad-tyre-r"]) map.setLayoutProperty(id, "visibility", v(state.on.offroad));
+    const kinds = [...(state.on.hikes ? ["hike", "bike"] : []), ...(state.on.offroad ? ["4x4"] : [])];
+    const kf = ["in", ["get", "kind"], ["literal", kinds]];
+    map.setFilter("route-heads", kf);
+    map.setFilter("route-hit", kf);
+    const sel = state.trail || "";
+    map.setFilter("route-glow", ["==", ["get", "id"], sel]);
+    map.setFilter("route-progress", ["all", ["==", ["get", "id"], sel], ["get", "main"]]);
+    // Fade the other routes while one is picked
+    const dim = (a, b) => (sel ? ["case", ["==", ["get", "id"], sel], a, b] : a);
+    map.setPaintProperty("hike-line", "line-opacity", dim(1, 0.3));
+    map.setPaintProperty("offroad-band", "line-opacity", dim(0.75, 0.3));
+    map.setPaintProperty("route-heads", "icon-opacity", dim(1, 0.45));
+    if (!state.playing) setProgress(sel ? 1 : 0);
+  }
+
+  // Marching ants along hiking trails
+  const ANTS = [[0, 4, 3], [0.5, 4, 2.5], [1, 4, 2], [1.5, 4, 1.5], [2, 4, 1], [2.5, 4, 0.5], [3, 4, 0],
+    [0, 0.5, 3, 3.5], [0, 1, 3, 3], [0, 1.5, 3, 2.5], [0, 2, 3, 2], [0, 2.5, 3, 1.5], [0, 3, 3, 1], [0, 3.5, 3, 0.5]];
+  let antStep = 0;
+  setInterval(() => {
+    if (document.hidden || !state.on.hikes || !map.getLayer?.("hike-line") || map.getZoom() < 8.5) return;
+    antStep = (antStep + 1) % ANTS.length;
+    map.setPaintProperty("hike-line", "line-dasharray", ANTS[antStep]);
+  }, 110);
+
+  function setProgress(p, color) {
+    if (!map.getLayer("route-progress")) return;
+    const f = state.trails.find((x) => x.properties.id === state.trail);
+    const c = color || (f ? (f.properties.kind === "4x4" ? "#8a4f12" : trailColor(f.properties)) : "#fff");
+    map.setPaintProperty("route-progress", "line-gradient",
+      p >= 1 ? ["step", ["line-progress"], c, 1, c] : ["step", ["line-progress"], c, Math.max(p, 0.0001), "rgba(0,0,0,0)"]);
+  }
+  function drawIn(ms = 900) {
+    const t0 = performance.now(), id = state.trail;
+    const step = (t) => {
+      if (state.trail !== id || state.playing) return;
+      const p = Math.min(1, (t - t0) / ms);
+      setProgress(1 - Math.pow(1 - p, 3));
+      if (p < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  }
+
+  const fmtHours = (h) => (h < 1 ? `${Math.max(10, Math.round((h * 60) / 5) * 5)} min` : `${Math.floor(h)} h${h % 1 >= 0.25 ? ` ${Math.round(((h % 1) * 60) / 5) * 5} min` : ""}`);
+  const levelDots = (lv) => `<span class="lv-dots">${[1, 2, 3, 4].map((i) => `<i class="${i <= (LEVEL_N[lv] || 1) ? "on" : ""}"></i>`).join("")}</span>`;
+
+  function selectTrail(id) {
+    const f = id ? state.trails.find((x) => x.properties.id === id) : null;
+    stopPlay(false);
+    if (!f) {
+      state.trail = null; applyRouteLayers(); renderTrailList();
+      if (!$("#peek-trail").hidden) showPeek("main");
+      return;
+    }
+    if (state.route) clearRoute(false);
+    if (state.secret) clearSecret();
+    if (state.selected) selectFlight(null);
+    if (state.city) selectCity(null);
+    const p = f.properties, color = trailColor(p);
+    const layer = p.kind === "4x4" ? "offroad" : "hikes";
+    if (!state.on[layer]) toggleLayer(layer);
+    state.trail = id;
+    applyRouteLayers();
+    setProgress(0); drawIn();
+    const box = $("#peek-trail");
+    box.style.setProperty("--c", color);
+    $("#tr-badge").innerHTML = kindIcon(p.kind);
+    $("#tr-tag").textContent = `${KINDS[p.kind].label} · ${EMIRATES[p.emirate]?.name || ""}`;
+    $("#tr-name").textContent = p.name;
+    $("#tr-km").textContent = `${p.km} km`;
+    $("#tr-time").textContent = `~${fmtHours(p.hours)}`;
+    $("#tr-level").innerHTML = `${p.level} ${levelDots(p.level)}`;
+    $("#tr-blurb").textContent = p.blurb;
+    $("#tr-play span").textContent = `Fly the route`;
+    $("#tr-progress").hidden = true;
+    showPeek("trail");
+    renderTrailList();
+    if (sheet.state !== "peek") setSheet("peek"); else measurePeek();
+    const b = new maplibregl.LngLatBounds();
+    f.geometry.coordinates.forEach((c) => b.extend(c));
+    (p.extra || []).flat().forEach((c) => b.extend(c));
+    map.fitBounds(b, { padding: { ...sheetPadding(), top: 140, left: 50, right: 60 }, maxZoom: 15, duration: 1000, pitch: 0, bearing: 0 });
+    if (navigator.vibrate) navigator.vibrate(8);
+  }
+  $("#tr-close").addEventListener("click", (e) => { e.stopPropagation(); selectTrail(null); });
+  $("#tr-go").addEventListener("click", (e) => {
+    e.stopPropagation();
+    const f = state.trails.find((x) => x.properties.id === state.trail);
+    if (!f) return;
+    const [lon, lat] = f.geometry.coordinates[0], p = f.properties;
+    stopPlay(false);
+    startDirections({ id: `trail-${p.id}`, trailId: p.id, isTrail: true, name: `${p.name} (start)`, lon, lat, emirate: p.emirate, color: trailColor(p), approx: false });
+  });
+
+  // ---- Fly along the route ----
+  let rider = null;
+  const toRad = Math.PI / 180;
+  const hkm = (a, b) => hav(a, b);
+  function bearingOf(a, b) {
+    const y = Math.sin((b[0] - a[0]) * toRad) * Math.cos(b[1] * toRad);
+    const x = Math.cos(a[1] * toRad) * Math.sin(b[1] * toRad) - Math.sin(a[1] * toRad) * Math.cos(b[1] * toRad) * Math.cos((b[0] - a[0]) * toRad);
+    return (Math.atan2(y, x) / toRad + 360) % 360;
+  }
+  function pointAt(coords, cum, d) {
+    let i = cum.findIndex((c) => c >= d);
+    if (i <= 0) return coords[Math.max(0, i)];
+    const t = (d - cum[i - 1]) / Math.max(1e-9, cum[i] - cum[i - 1]);
+    return [coords[i - 1][0] + (coords[i][0] - coords[i - 1][0]) * t, coords[i - 1][1] + (coords[i][1] - coords[i - 1][1]) * t];
+  }
+
+  function playTrail() {
+    const f = state.trails.find((x) => x.properties.id === state.trail);
+    if (!f) return;
+    if (state.playing) { stopPlay(true); return; }
+    const coords = f.geometry.coordinates, p = f.properties;
+    const cum = [0];
+    for (let i = 1; i < coords.length; i++) cum.push(cum[i - 1] + hkm(coords[i - 1], coords[i]));
+    const total = cum.at(-1);
+    const dur = Math.min(24000, Math.max(9000, total * 2600));
+    const el = document.createElement("div");
+    el.className = `rider rider-${p.kind === "4x4" ? "car" : "walk"}`;
+    el.style.setProperty("--c", trailColor(p));
+    el.innerHTML = `<span>${kindIcon(p.kind)}</span>`;
+    rider?.remove();
+    rider = new maplibregl.Marker({ element: el }).setLngLat(coords[0]).addTo(map);
+    const play = { id: p.id, raf: 0, bearing: bearingOf(coords[0], pointAt(coords, cum, Math.min(total, 0.2))) };
+    state.playing = play;
+    $("#tr-play span").textContent = "Stop";
+    $("#tr-play").classList.add("on");
+    $("#tr-progress").hidden = false;
+    measurePeek();
+    setProgress(0);
+    map.flyTo({ center: coords[0], zoom: 15.2, pitch: 62, bearing: play.bearing, duration: 1600, essential: true, padding: { ...sheetPadding(), top: 80 } });
+    map.once("moveend", () => {
+      if (state.playing !== play) return;
+      const t0 = performance.now();
+      const frame = (t) => {
+        if (state.playing !== play) return;
+        const k = Math.min(1, (t - t0) / dur);
+        const ease = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+        const d = ease * total;
+        const pt = pointAt(coords, cum, d);
+        const ahead = pointAt(coords, cum, Math.min(total, d + Math.max(0.12, total * 0.04)));
+        const target = bearingOf(pt, ahead);
+        const diff = ((target - play.bearing + 540) % 360) - 180;
+        play.bearing = (play.bearing + diff * 0.04 + 360) % 360;
+        rider.setLngLat(pt);
+        el.style.setProperty("--rot", `${((target - play.bearing + 540) % 360) - 180}deg`);
+        map.jumpTo({ center: pt, bearing: play.bearing });
+        setProgress(ease);
+        $("#tr-bar").style.width = `${ease * 100}%`;
+        $("#tr-progress-km").textContent = `${(ease * total).toFixed(1)} / ${total.toFixed(1)} km`;
+        if (k < 1) play.raf = requestAnimationFrame(frame);
+        else { el.classList.add("done"); setTimeout(() => state.playing === play && stopPlay(true), 900); }
+      };
+      play.raf = requestAnimationFrame(frame);
+    });
+  }
+  function stopPlay(reframe = true) {
+    const play = state.playing;
+    if (!play) return;
+    cancelAnimationFrame(play.raf);
+    state.playing = null;
+    rider?.remove(); rider = null;
+    $("#tr-play span").textContent = "Fly the route";
+    $("#tr-play").classList.remove("on");
+    $("#tr-progress").hidden = true;
+    measurePeek();
+    setProgress(state.trail ? 1 : 0);
+    if (reframe) {
+      const f = state.trails.find((x) => x.properties.id === play.id);
+      if (f) {
+        const b = new maplibregl.LngLatBounds();
+        f.geometry.coordinates.forEach((c) => b.extend(c));
+        map.fitBounds(b, { padding: { ...sheetPadding(), top: 140, left: 50, right: 60 }, maxZoom: 15, pitch: 0, bearing: 0, duration: 1200 });
+      }
+    }
+  }
+  $("#tr-play").addEventListener("click", (e) => { e.stopPropagation(); playTrail(); });
+  map.on("dragstart", () => state.playing && stopPlay(false));
+
+  // ---- List in the sheet ----
+  function miniShape(f) {
+    const c = f.geometry.coordinates;
+    const k = Math.cos(c[0][1] * toRad);
+    const xs = c.map((p) => p[0] * k), ys = c.map((p) => -p[1]);
+    const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+    const s = 46 / Math.max(x1 - x0, y1 - y0, 1e-6);
+    const ox = (56 - (x1 - x0) * s) / 2, oy = (56 - (y1 - y0) * s) / 2;
+    const d = xs.map((x, i) => `${i ? "L" : "M"}${(ox + (x - x0) * s).toFixed(1)} ${(oy + (ys[i] - y0) * s).toFixed(1)}`).join("");
+    const end = [ox + (xs.at(-1) - x0) * s, oy + (ys.at(-1) - y0) * s], start = [ox + (xs[0] - x0) * s, oy + (ys[0] - y0) * s];
+    return `<svg viewBox="0 0 56 56" fill="none" stroke-linecap="round" stroke-linejoin="round">
+      <path d="${d}" stroke="var(--c)" stroke-width="3.2" ${f.properties.kind === "4x4" ? "" : 'stroke-dasharray="0.1 5.2"'} class="ms-path"/>
+      <circle cx="${start[0].toFixed(1)}" cy="${start[1].toFixed(1)}" r="3.2" fill="var(--c)"/>
+      <circle cx="${end[0].toFixed(1)}" cy="${end[1].toFixed(1)}" r="2.6" fill="var(--surface)" stroke="var(--c)" stroke-width="2"/></svg>`;
+  }
+  const TRAIL_TAGS = [["", "All"], ["hike", "Hikes"], ["bike", "Bike"], ["4x4", "4x4"], ["easy", "Easy ones"]];
+  function renderTrailList() {
+    const wrap = $("#trail-section");
+    if (!wrap) return;
+    wrap.hidden = !state.trails.length;
+    if (!state.trails.length) return;
+    const present = new Set(state.trails.map((f) => f.properties.kind));
+    $("#trail-tags").innerHTML = TRAIL_TAGS.filter(([k]) => !k || k === "easy" || present.has(k)).map(([k, label]) =>
+      `<button class="stag" data-k="${k}" aria-pressed="${state.trailTag === k}">${KINDS[k] ? kindIcon(k) : ""}<span>${label}</span></button>`).join("");
+    $("#trail-tags").querySelectorAll(".stag").forEach((b) => b.addEventListener("click", () => { state.trailTag = b.dataset.k; renderTrailList(); }));
+    const list = state.trails.filter((f) => {
+      const p = f.properties, t = state.trailTag;
+      return !t || (t === "easy" ? LEVEL_N[p.level] === 1 : p.kind === t);
+    }).sort((a, b) => (LEVEL_N[a.properties.level] - LEVEL_N[b.properties.level]) || a.properties.km - b.properties.km);
+    $("#trail-list").innerHTML = list.map((f) => {
+      const p = f.properties;
+      return `<button class="trail-card${state.trail === p.id ? " active" : ""}" data-id="${p.id}" style="--c:${trailColor(p)}">
+        <span class="tc-shape">${miniShape(f)}</span>
+        <span class="tc-kind">${kindIcon(p.kind)}</span>
+        <b>${escapeHtml(p.name)}</b>
+        <span class="tc-meta">${p.km} km · ~${fmtHours(p.hours)}</span>
+        <span class="tc-level">${levelDots(p.level)}<span>${p.level}</span></span>
+      </button>`;
+    }).join("");
+    $("#trail-list").querySelectorAll(".trail-card").forEach((b) => b.addEventListener("click", () => selectTrail(b.dataset.id)));
   }
 
   // ---------- Manual start point ----------

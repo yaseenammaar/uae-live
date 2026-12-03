@@ -133,6 +133,36 @@
         </div>
       </div>
 
+      <div class="peek trail-peek" id="peek-trail" hidden>
+        <div class="sp-head">
+          <div class="sp-badge tr-badge" id="tr-badge"></div>
+          <div class="sp-title">
+            <span class="sp-tag" id="tr-tag">—</span>
+            <b id="tr-name">—</b>
+          </div>
+          <button class="close" id="tr-close" aria-label="Close route">
+            <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
+          </button>
+        </div>
+        <div class="tr-stats">
+          <div class="fstat"><span>Distance</span><b id="tr-km">—</b></div>
+          <div class="fstat"><span>Time</span><b id="tr-time">—</b></div>
+          <div class="fstat"><span>Level</span><b id="tr-level">—</b></div>
+        </div>
+        <p class="sp-blurb" id="tr-blurb"></p>
+        <div class="tr-progress" id="tr-progress" hidden>
+          <div class="tr-track"><i id="tr-bar"></i></div>
+          <span id="tr-progress-km">0 km</span>
+        </div>
+        <div class="tr-actions">
+          <button class="tr-play" id="tr-play">
+            <svg viewBox="0 0 24 24"><path class="i-play" d="M8 5v14l11-7z"/><path class="i-stop" d="M7 7h10v10H7z"/></svg>
+            <span>Fly the route</span>
+          </button>
+          <button class="tr-go" id="tr-go" data-feature="directions">Directions to start</button>
+        </div>
+      </div>
+
       <div class="peek route-peek" id="peek-route" hidden>
         <div class="rt-head">
           <div class="rt-title">
@@ -210,6 +240,12 @@
       <h2 class="section-title" data-feature="cities">Across the Emirates <span class="scribble">tap a city!</span></h2>
       <div class="cities" id="cities" data-feature="cities"></div>
 
+      <div id="trail-section" hidden>
+        <h2 class="section-title">Trails &amp; 4x4 <span class="scribble">get outside!</span></h2>
+        <div class="secret-tags" id="trail-tags"></div>
+        <div class="trail-list" id="trail-list"></div>
+      </div>
+
       <h2 class="section-title" data-feature="secrets">Secrets &amp; easter eggs <span class="scribble">shh…</span></h2>
       <div class="secret-tags" id="secret-tags" data-feature="secrets"></div>
       <div class="secret-list" id="secret-list" data-feature="secrets"></div>
@@ -225,6 +261,7 @@
         <li><b>Rain radar</b> RainViewer, past 2 hours in 10‑minute steps. Free for personal use.</li>
         <li><b>Heat, clouds, storm risk</b> Open‑Meteo model data, refreshed every 15 minutes. Storm risk combines CAPE (the energy available for thunderstorms) with cloud cover; hail and lightning are likelier where it is high. It is a model estimate, not a warning.</li>
         <li><b>Flights</b> adsb.lol live ADS‑B, positions smoothed between 10‑second updates.</li>
+        <li><b>Trails &amp; 4x4 routes</b> Real route lines from OpenStreetMap (© OpenStreetMap contributors). Times are rough estimates; check conditions and access before you go, and never drive dunes alone.</li>
         <li><b>Secrets</b> Picked from resident and Reddit-sourced roundups in Gulf News, Khaleej Times, What's On and The National. Many pins are approximate; check access before you go.</li>
         <li><b>Directions</b> Routes from the OpenStreetMap community routing servers (FOSSGIS OSRM). Times don't include live traffic.</li>
         <li><b>Traffic</b> TomTom traffic flow, needs a TOMTOM_KEY on the server.</li>
