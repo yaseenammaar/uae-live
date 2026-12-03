@@ -12,7 +12,8 @@
       { k: "clouds", label: "Clouds", desc: "Cloud cover", icon: '<path d="M7 18a4.5 4.5 0 0 1-.9-8.9A6 6 0 0 1 17.7 10 4 4 0 0 1 17 18z"/>' },
       { k: "flights", label: "Live flights", desc: "Planes on the map and the flights stat", note: "Local server only", icon: '<path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5z"/>' },
       { k: "traffic", label: "Traffic", desc: "TomTom traffic flow", note: "Needs a TomTom key", icon: '<rect x="7" y="2" width="10" height="20" rx="3"/><circle cx="12" cy="7" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="17" r="1.5"/>' },
-      { k: "secrets", label: "Secrets & trails", desc: "Secret pins, filters and the list in the sheet", icon: '<path d="M12 3l2.2 6.8L21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2z"/>' },
+      { k: "secrets", label: "Secrets", desc: "Secret pins, filters and the list in the sheet", icon: '<path d="M12 3l2.2 6.8L21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2z"/>' },
+      { k: "trails", label: "Trails & hikes", desc: "Trail pins, the Trails filter and the trip type", icon: '<path d="M8.5 3.5c1.6 0 2.4 1.9 2.4 3.8S10 11 8.5 11 6 9.2 6 7.3s.9-3.8 2.5-3.8z"/><path d="M7 14h3"/><path d="M15.5 9.5c1.6 0 2.4 1.9 2.4 3.8S17 17 15.5 17 13 15.2 13 13.3s.9-3.8 2.5-3.8z"/><path d="M14 20h3"/>' },
     ] },
     { title: "Tools", items: [
       { k: "tripPlanner", label: "Trip planner", desc: "“Plan a trip” chip and card, itineraries", icon: '<path d="M3 7l6-3 6 3 6-3v13l-6 3-6-3-6 3z"/><path d="M9 4v13M15 7v13"/>' },

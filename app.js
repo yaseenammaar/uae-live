@@ -16,7 +16,7 @@
   // ---------- Feature flags (edited from admin.html, stored in config/features.json) ----------
   const FEAT = {
     radar: true, heat: true, storm: true, clouds: true, flights: true, traffic: true, secrets: true,
-    directions: true, tripPlanner: true, manualStart: true, cities: true, rightNow: true, themeToggle: true,
+    trails: true, directions: true, tripPlanner: true, manualStart: true, cities: true, rightNow: true, themeToggle: true,
   };
   let BANNER = "";
   const featuresReady = fetch(`config/features.json?t=${Date.now()}`, { cache: "no-store" })
@@ -335,8 +335,8 @@
     return { width: S, height: S, data: new Uint8Array(img.data.buffer) };
   }
 
-  const secretsReady = fetch("data/secrets.json").then((r) => r.json()).then((list) => {
-    state.secrets = list;
+  const secretsReady = Promise.all([fetch("data/secrets.json").then((r) => r.json()), featuresReady]).then(([list]) => {
+    state.secrets = FEAT.trails ? list : list.filter((x) => x.tag !== "trail");
     if (map.getSource("secrets")) map.getSource("secrets").setData(secretsFC());
     renderSecretList();
   }).catch(() => toast("Couldn't load secrets"));
@@ -1358,7 +1358,7 @@
 
   function renderSecretList() {
     const tags = $("#secret-tags");
-    tags.innerHTML = [["", "All"], ...Object.entries(TAGS).map(([k, v]) => [k, v.label])]
+    tags.innerHTML = [["", "All"], ...Object.entries(TAGS).filter(([k]) => k !== "trail" || FEAT.trails).map(([k, v]) => [k, v.label])]
       .map(([k, label]) => `<button class="stag" data-tag="${k}" aria-pressed="${(state.secretTag || "") === k}">${k ? tagIcon(k) : ""}<span>${label}</span></button>`).join("");
     tags.querySelectorAll(".stag").forEach((b) => b.addEventListener("click", () => {
       state.secretTag = b.dataset.tag || null;
@@ -1671,7 +1671,8 @@
   $("#th-doodle").innerHTML = PLAN_DOODLE;
 
   function renderPlanner() {
-    $("#pl-types").innerHTML = TRIP_TYPES.map((t) =>
+    if (!FEAT.trails) plan.types = plan.types.filter((t) => t !== "trail");
+    $("#pl-types").innerHTML = TRIP_TYPES.filter((t) => t.id !== "trail" || FEAT.trails).map((t) =>
       `<button class="pl-type${t.wide ? " wide" : ""}" data-id="${t.id}" style="--c:${t.c}" aria-pressed="${plan.types.includes(t.id)}">
         <i>${tagIcon(t.id === "all" ? "fact" : t.id)}</i><span><b>${t.label}</b><span>${t.sub}</span></span></button>`).join("");
     $("#pl-types").querySelectorAll(".pl-type").forEach((b) => b.addEventListener("click", () => {

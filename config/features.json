@@ -1,19 +1,20 @@
 {
   "flags": {
     "radar": true,
-    "heat": true,
+    "heat": false,
     "storm": true,
     "clouds": true,
     "flights": true,
     "traffic": true,
     "secrets": true,
+    "trails": true,
     "directions": true,
-    "tripPlanner": true,
+    "tripPlanner": false,
     "manualStart": true,
     "cities": true,
     "rightNow": true,
     "themeToggle": true
   },
   "banner": "",
-  "updated": null
+  "updated": "2026-12-03T11:11:22.059020Z"
 }
