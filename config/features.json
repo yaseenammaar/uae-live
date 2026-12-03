@@ -1,0 +1,19 @@
+{
+  "flags": {
+    "radar": true,
+    "heat": true,
+    "storm": true,
+    "clouds": true,
+    "flights": true,
+    "traffic": true,
+    "secrets": true,
+    "directions": true,
+    "tripPlanner": true,
+    "manualStart": true,
+    "cities": true,
+    "rightNow": true,
+    "themeToggle": true
+  },
+  "banner": "",
+  "updated": null
+}

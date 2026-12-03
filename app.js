@@ -12,6 +12,31 @@
   // we call the sources that allow it directly, and flights/traffic are switched off.
   const SERVER = /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|\[::1\])/.test(location.hostname) || location.hostname.endsWith(".local");
   const OSRM = "https://routing.openstreetmap.de";
+
+  // ---------- Feature flags (edited from admin.html, stored in config/features.json) ----------
+  const FEAT = {
+    radar: true, heat: true, storm: true, clouds: true, flights: true, traffic: true, secrets: true,
+    directions: true, tripPlanner: true, manualStart: true, cities: true, rightNow: true, themeToggle: true,
+  };
+  let BANNER = "";
+  const featuresReady = fetch(`config/features.json?t=${Date.now()}`, { cache: "no-store" })
+    .then((r) => (r.ok ? r.json() : {})).catch(() => ({}))
+    .then((cfg) => {
+      Object.assign(FEAT, cfg.flags || {});
+      BANNER = cfg.banner || "";
+      // Admin preview: ?flags=<json> overrides for this tab only.
+      try {
+        const q = new URLSearchParams(location.search).get("flags");
+        if (q) { const o = JSON.parse(q); Object.assign(FEAT, o.flags || {}); if ("banner" in o) BANNER = o.banner; }
+      } catch (_) {}
+      for (const k of ["radar", "heat", "storm", "clouds", "flights", "traffic", "secrets"]) if (!FEAT[k]) state.on[k] = false;
+      document.querySelectorAll("[data-feature]").forEach((el) => {
+        const off = el.dataset.feature.split(" ").some((k) => FEAT[k] === false);
+        el.toggleAttribute("data-off", off);
+      });
+      if (BANNER) { $("#notice-text").textContent = BANNER; $("#notice").hidden = false; document.body.classList.add("has-notice"); }
+      if (typeof applyLayers === "function" && map.getLayer && map.getLayer("flights")) applyLayers();
+    });
   function routeURL(pts, { mode = "car", steps = false } = {}) {
     const coords = pts.map((p) => p.map((v) => (+v).toFixed(5)).join(",")).join(";");
     if (SERVER) return pts.length === 2 && steps
@@ -579,7 +604,7 @@
       else if (state.secret) selectSecret(null);
     });
 
-    createCityMarkers();
+    featuresReady.then(() => { if (FEAT.cities) createCityMarkers(); });
     loadRadar();
     loadWeather();
     pollFlights();
@@ -616,7 +641,9 @@
     tb.innerHTML = `<svg viewBox="0 0 24 24"><path d="M3 7l6-3 6 3 6-3v13l-6 3-6-3-6 3z"/><path d="M9 4v13M15 7v13"/></svg><span>Plan a trip</span>`;
     tb.addEventListener("click", openPlanner);
     wrap.appendChild(tb);
+    tb.toggleAttribute("data-off", !FEAT.tripPlanner);
     for (const l of LAYERS) {
+      if (FEAT[l.id] === false) continue;
       const b = document.createElement("button");
       b.className = "chip";
       b.dataset.id = l.id;
@@ -1674,6 +1701,7 @@
     $("#planner").hidden = false;
   }
   $("#trip-hero").addEventListener("click", openPlanner);
+  $("#notice-close").addEventListener("click", () => { $("#notice").hidden = true; document.body.classList.remove("has-notice"); });
   $("#pl-close").addEventListener("click", () => ($("#planner").hidden = true));
   $("#pl-start").addEventListener("click", async () => { await chooseStart(); renderStartLabel(); });
   $("#pl-go").addEventListener("click", async () => {
@@ -1907,6 +1935,7 @@
 
   // ---------- Boot ----------
   async function boot() {
+    await featuresReady;
     renderEmirateKey();
     if (SERVER) try { state.trafficAvailable = !!(await getJSON("/api/config")).traffic; } catch (_) {}
     renderChips();

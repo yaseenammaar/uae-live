@@ -6,6 +6,14 @@ A mobile-first live map of the UAE that runs in the browser: rain radar, heat, s
 
 The site works as plain static files. On a static host, live flights and traffic are switched off because they need `server.py` as a proxy. Radar, weather, secrets, directions and the trip planner call their sources directly.
 
+## Admin panel
+
+Open `admin.html` (on the live site: `/uae-live/admin.html`) to switch features on or off for everyone and to set an announcement banner.
+
+- Changes are saved to `config/features.json` in this repo through the GitHub API, and GitHub Pages serves the new file within about a minute.
+- Publishing needs a fine-grained GitHub token with **Contents: Read and write** on this repo only. Anyone can open the page, but only someone with such a token can publish.
+- **Preview** opens the app with your unpublished settings (`?flags=…`) without changing anything for other people.
+
 ## Run it
 
 ```bash
