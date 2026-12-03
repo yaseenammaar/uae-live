@@ -250,8 +250,8 @@
     fitBoundsOptions: { padding: initialPadding() },
     attributionControl: false,
     maxPitch: 60,
-    minZoom: 5.5,
-    maxBounds: [[48.8, 20.2], [59.3, 28.6]],
+    minZoom: 5,
+    maxBounds: [[46.8, 18.8], [61.2, 30.0]],
     dragRotate: true,
     pitchWithRotate: false,
     fadeDuration: 150,
@@ -355,16 +355,16 @@
   }
 
   // Fog of war: everything beyond the UAE is unexplored. Clear inside the real border, then the fog
-  // thickens smoothly and is fully opaque ~50 km out (drawn once on a canvas in mercator space).
-  const FOG_BOX = [49.5, 20.6, 58.6, 28.2]; // w, s, e, n
-  const FOG_KM = 50;
+  // thickens smoothly and is fully opaque ~300 km out (drawn once on a canvas in mercator space).
+  const FOG_BOX = [47.6, 19.4, 60.3, 29.4]; // w, s, e, n
+  const FOG_KM = 300;
   const mercY = (lat) => Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360));
   const fogCache = {};
   function fogImage(color) {
     const key = color + (emiratesData ? ":full" : ":empty");
     if (fogCache[key]) return fogCache[key];
     const [w, s, e, n] = FOG_BOX;
-    const W = 1400;
+    const W = 1600;
     const pxPerRad = W / (((e - w) * Math.PI) / 180);
     const H = Math.round((mercY(n) - mercY(s)) * pxPerRad);
     const kmPerPx = ((e - w) * 111.32 * Math.cos((24.3 * Math.PI) / 180)) / W;
@@ -385,7 +385,7 @@
       }
       // "Explored" mask: solid inside the border, then concentric strokes that each add a little,
       // so what's left of the fog follows a smoothstep out to the edge.
-      const blurKm = 9, reach = FOG_KM - blurKm;
+      const blurKm = 30, reach = FOG_KM - blurKm;
       const mv = canvas(), m = mv.getContext("2d");
       m.fillStyle = m.strokeStyle = "#000";
       m.lineJoin = m.lineCap = "round";
