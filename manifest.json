@@ -1,0 +1,9 @@
+{
+  "name": "UAE Live",
+  "short_name": "UAE Live",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0b0f14",
+  "theme_color": "#0b0f14",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}
