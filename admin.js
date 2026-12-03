@@ -67,6 +67,7 @@
   async function gh(path, opts = {}) {
     const token = $("#ad-token").value.trim();
     const r = await fetch(`https://api.github.com/repos/${$("#ad-repo").value.trim()}/${path}`, {
+      cache: "no-store",
       ...opts,
       headers: { Accept: "application/vnd.github+json", ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(opts.headers || {}) },
     });
@@ -84,15 +85,14 @@
 
   async function load() {
     setStatus("", "Loading live settings…");
-    let cfg = null;
-    try {
-      const f = await gh(`contents/${PATH}`);
-      sha = f.sha; cfg = JSON.parse(b64decode(f.content));
-    } catch (e) {
-      // Fall back to the copy the site is serving (may be a minute behind GitHub).
-      try { cfg = await fetch(`${PATH}?t=${Date.now()}`, { cache: "no-store" }).then((r) => r.json()); } catch (_) {}
-      if (!cfg) { setStatus("error", "Couldn't load settings", e.message); return; }
-    }
+    // Read both GitHub's copy and the one the site serves; use whichever was published last.
+    const [api, site] = await Promise.allSettled([
+      gh(`contents/${PATH}`).then((f) => { sha = f.sha; return JSON.parse(b64decode(f.content)); }),
+      fetch(`${PATH}?t=${Date.now()}`, { cache: "no-store" }).then((r) => r.json()),
+    ]);
+    const copies = [api, site].filter((r) => r.status === "fulfilled").map((r) => r.value);
+    if (!copies.length) { setStatus("error", "Couldn't load settings", api.reason?.message || ""); return; }
+    const cfg = copies.sort((a, b) => String(b.updated || "").localeCompare(String(a.updated || "")))[0];
     live = normalize(cfg);
     draft = structuredClone(live);
     const off = KEYS.filter((k) => !live.flags[k]);
