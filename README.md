@@ -42,6 +42,7 @@ No build step and no npm. The server is Python's standard library only.
 | Traffic | TomTom flow tiles | Needs `TOMTOM_KEY`, which stays on the server. |
 | Base map | OpenFreeMap (dark and light) | Free, no key. |
 | Secrets & trails | `data/secrets.json` | Hand-picked from resident roundups. Many pins are approximate. |
+| Sights | `data/sights.json` | Major monuments and attractions. Pins marked approx are close, not exact. |
 | Directions & trips | FOSSGIS OSRM (routing.openstreetmap.de) | OpenStreetMap routing, no live traffic. Trips group stops by region and keep each day to roughly 08:30–18:30. |
 
 Open-Meteo is free for non-commercial use only. RainViewer's free tier is for personal use only. Check both before launching publicly.

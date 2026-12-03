@@ -15,7 +15,7 @@
 
   // ---------- Feature flags (edited from admin.html, stored in config/features.json) ----------
   const FEAT = {
-    radar: true, heat: true, storm: true, clouds: true, flights: true, traffic: true, secrets: true,
+    radar: true, heat: true, storm: true, clouds: true, flights: true, traffic: true, secrets: true, sights: true,
     trails: true, offroad: true, directions: true, tripPlanner: true, manualStart: true, cities: true, rightNow: true, themeToggle: true,
   };
   let BANNER = "";
@@ -29,7 +29,7 @@
         const q = new URLSearchParams(location.search).get("flags");
         if (q) { const o = JSON.parse(q); Object.assign(FEAT, o.flags || {}); if ("banner" in o) BANNER = o.banner; }
       } catch (_) {}
-      for (const k of ["radar", "heat", "storm", "clouds", "flights", "traffic", "secrets", "offroad"]) if (!FEAT[k]) state.on[k] = false;
+      for (const k of ["radar", "heat", "storm", "clouds", "flights", "traffic", "secrets", "sights", "offroad"]) if (!FEAT[k]) state.on[k] = false;
       if (!FEAT.trails) state.on.hikes = false;
       document.querySelectorAll("[data-feature]").forEach((el) => {
         const off = el.dataset.feature.split(" ").some((k) => FEAT[k] === false);
@@ -82,7 +82,7 @@
     light: {
       style: "https://tiles.openfreemap.org/styles/positron",
       bg: "#f2eee6", water: "#b9d9f0", land: "#ece7dc", boundary: "#9a9fae",
-      fog: "#1c1e24", fill: 0.5, ink: "rgba(0,0,0,0.16)",
+      fog: "#3b3f4a", fill: 0.5, ink: "rgba(0,0,0,0.16)",
       label: (c) => mix(c, "#000000", 0.4), halo: "rgba(255,255,255,0.9)",
       planeText: "#2a2d36", planeHalo: "rgba(255,255,255,0.9)", selected: "#111111", outline: "rgba(255,255,255,0.9)",
     },
@@ -126,8 +126,24 @@
     view: { label: "Views", d: "M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z M12 9.2a2.8 2.8 0 1 0 0 5.6 2.8 2.8 0 0 0 0-5.6z" },
     trail: { label: "Trails", d: "M8.5 3.5c1.6 0 2.4 1.9 2.4 3.8S10 11 8.5 11 6 9.2 6 7.3s.9-3.8 2.5-3.8z M7 14h3 M15.5 9.5c1.6 0 2.4 1.9 2.4 3.8S17 17 15.5 17 13 15.2 13 13.3s.9-3.8 2.5-3.8z M14 20h3" },
     fact: { label: "Did you know", d: "M12 3l2.2 6.8L21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2z" },
+    sight: { label: "Must-see", d: "M12 2v4 M10 6h4l1.2 15H8.8z M6.5 21h11" },
   };
-  const tagIcon = (tag) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${(TAGS[tag]?.d || "").split(" M").map((d, i) => `<path d="${i ? "M" + d : d}"/>`).join("")}</svg>`;
+  // Monuments and tourist attractions (data/sights.json), each with its own doodle.
+  const SIGHT_KINDS = {
+    landmark: { label: "Landmark", d: "M12 2v4 M10 6h4l1.2 15H8.8z M6.5 21h11" },
+    mosque: { label: "Mosque", d: "M6.5 20v-6a5.5 5.5 0 0 1 11 0v6z M12 5.5v3 M3.5 20V10 M20.5 20V10 M2 20h20" },
+    museum: { label: "Museum", d: "M4 9l8-5 8 5z M6.5 10.5v7 M10 10.5v7 M14 10.5v7 M17.5 10.5v7 M4 20h16" },
+    palace: { label: "Palace", d: "M3.5 20v-9l2.5-2 2.5 2v9 M15.5 20v-9l2.5-2 2.5 2v9 M9 20v-5a3 3 0 0 1 6 0v5 M8.5 13h7 M2 20h20" },
+    fort: { label: "Fort", d: "M4 20V8h3v2h2V8h6v2h2V8h3v12z M10 20v-4a2 2 0 0 1 4 0v4" },
+    heritage: { label: "Heritage", d: "M6 20V10h12v10 M8.5 10V4h7v6 M11 4v6 M13 4v6 M4 20h16" },
+    souk: { label: "Souk", d: "M5 8.5h14l-1.2 11.5H6.2z M9 8.5V6.5a3 3 0 0 1 6 0v2" },
+    park: { label: "Fun & parks", d: "M5 11a7 7 0 1 0 14 0a7 7 0 1 0-14 0 M8 21l4-10 4 10 M5 11h14 M12 4v7" },
+    nature: { label: "Nature", d: "M2.5 19l6.5-11 4 6.5 2.5-3.5 6 8z" },
+  };
+  const svgIcon = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${(d || "").split(" M").map((p, i) => `<path d="${i ? "M" + p : p}"/>`).join("")}</svg>`;
+  const tagIcon = (tag) => svgIcon(TAGS[tag]?.d);
+  const placeIcon = (x) => svgIcon(x.kind ? SIGHT_KINDS[x.kind].d : TAGS[x.tag]?.d);
+  const placeLabel = (x) => (x.kind ? SIGHT_KINDS[x.kind].label : TAGS[x.tag].label);
 
   const mini = (k) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${MINI[k]}</svg>`;
 
@@ -148,6 +164,7 @@
     { id: "clouds", label: "Clouds", grid: true, icon: '<path d="M7 18a4.5 4.5 0 0 1-.9-8.9A6 6 0 0 1 17.7 10 4 4 0 0 1 17 18z"/>' },
     { id: "hikes", flag: "trails", label: "Trails", icon: '<path d="M8.5 3.5c1.6 0 2.4 1.9 2.4 3.8S10 11 8.5 11 6 9.2 6 7.3s.9-3.8 2.5-3.8z"/><path d="M7 14h3"/><path d="M15.5 9.5c1.6 0 2.4 1.9 2.4 3.8S17 17 15.5 17 13 15.2 13 13.3s.9-3.8 2.5-3.8z"/><path d="M14 20h3"/>' },
     { id: "offroad", label: "4x4", icon: '<path d="M3 15v-4l2.5-4.5h8L16 11h4.5l.5 4"/><circle cx="7" cy="16" r="2.2"/><circle cx="17" cy="16" r="2.2"/><path d="M9.2 16h5.6M5.5 11H16"/>' },
+    { id: "sights", label: "Sights", icon: '<path d="M12 2v4M10 6h4l1.2 15H8.8zM6.5 21h11"/>' },
     { id: "secrets", label: "Secrets", icon: '<path d="M12 3l2.2 6.8L21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2z"/>' },
     { id: "traffic", label: "Traffic", icon: '<rect x="7" y="2" width="10" height="20" rx="3"/><circle cx="12" cy="7" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="17" r="1.5"/>' },
   ];
@@ -171,8 +188,8 @@
   };
 
   const state = {
-    on: { hikes: true, offroad: true, radar: true, flights: SERVER, heat: false, storm: false, clouds: false, secrets: true, traffic: false },
-    secrets: [], secretTag: null, secret: null,
+    on: { hikes: true, offroad: true, radar: true, flights: SERVER, heat: false, storm: false, clouds: false, secrets: true, sights: true, traffic: false },
+    secrets: [], secretTag: null, secret: null, sights: [], sightKind: null,
     trafficAvailable: false,
     grid: null, // { temp:[], cape:[], cloud:[] }
     radar: { frames: [], idx: 0, playing: false, timer: null, host: "" },
@@ -339,6 +356,44 @@
     const img = g.getImageData(0, 0, S, S);
     return { width: S, height: S, data: new Uint8Array(img.data.buffer) };
   }
+
+  // Map pin for a sight: emirate-coloured teardrop with a white ring and the sight's doodle.
+  function makeSightPin(kind, color) {
+    const W = 60, H = 76, r = 26, cx = W / 2, cy = r + 3;
+    const cv = document.createElement("canvas");
+    cv.width = W; cv.height = H;
+    const g = cv.getContext("2d");
+    g.beginPath();
+    g.arc(cx, cy, r, Math.PI * 0.8, Math.PI * 0.2);
+    g.quadraticCurveTo(cx + r * 0.45, cy + r * 1.05, cx, H - 3);
+    g.quadraticCurveTo(cx - r * 0.45, cy + r * 1.05, cx + r * Math.cos(Math.PI * 0.8), cy + r * Math.sin(Math.PI * 0.8));
+    g.closePath();
+    g.shadowColor = "rgba(0,0,0,0.35)"; g.shadowBlur = 4; g.shadowOffsetY = 1;
+    g.fillStyle = color; g.fill();
+    g.shadowColor = "transparent";
+    g.lineWidth = 4; g.strokeStyle = "#ffffff"; g.stroke();
+    g.save();
+    g.translate(cx, cy); g.scale(1.25, 1.25); g.translate(-12, -12);
+    g.strokeStyle = "#ffffff"; g.lineWidth = 2.1; g.lineCap = g.lineJoin = "round";
+    g.stroke(new Path2D(SIGHT_KINDS[kind].d));
+    g.restore();
+    const img = g.getImageData(0, 0, W, H);
+    return { width: W, height: H, data: new Uint8Array(img.data.buffer) };
+  }
+
+  const sightsReady = Promise.all([fetch("data/sights.json").then((r) => r.json()), featuresReady]).then(([list]) => {
+    state.sights = FEAT.sights ? list.map((x) => ({ ...x, tag: "sight" })) : [];
+    if (map.getSource("sights")) map.getSource("sights").setData(sightsFC());
+    renderSightList();
+  }).catch(() => toast("Couldn't load sights"));
+  function sightsFC() {
+    return { type: "FeatureCollection", features: state.sights.map((x) => ({
+      type: "Feature",
+      properties: { id: x.id, kind: x.kind, emirate: x.emirate, name: x.name },
+      geometry: { type: "Point", coordinates: [x.lon, x.lat] },
+    })) };
+  }
+  const findPlace = (id) => state.secrets.find((s) => s.id === id) || state.sights.find((s) => s.id === id) || null;
 
   const secretsReady = Promise.all([fetch("data/secrets.json").then((r) => r.json()), featuresReady]).then(([list]) => {
     state.secrets = FEAT.trails ? list : list.filter((x) => x.tag !== "trail");
@@ -550,6 +605,10 @@
       const id = `sec-${tag}-${k}`;
       if (!map.hasImage(id)) map.addImage(id, makeSecretBadge(tag, e.color), { pixelRatio: 2 });
     }
+    for (const kind of Object.keys(SIGHT_KINDS)) for (const [k, e] of Object.entries(EMIRATES)) {
+      const id = `sight-${kind}-${k}`;
+      if (!map.hasImage(id)) map.addImage(id, makeSightPin(kind, e.color), { pixelRatio: 2 });
+    }
     // In-app route (line + start dot), kept under the secret pins
     map.addSource("route", { type: "geojson", data: state.route?.geojson || emptyFC() });
     map.addLayer({
@@ -612,6 +671,31 @@
         "text-halo-width": 1.5,
       },
     });
+
+    // Monuments & attractions: bigger teardrop pins, named from mid zoom
+    map.addSource("sights", { type: "geojson", data: sightsFC() });
+    map.addLayer({
+      id: "sights", type: "symbol", source: "sights",
+      layout: {
+        "icon-image": ["concat", "sight-", ["get", "kind"], "-", ["get", "emirate"]],
+        "icon-anchor": "bottom",
+        "icon-size": ["interpolate", ["linear"], ["zoom"], 5, 0.75, 9, 1, 12, 1.2],
+        "icon-padding": 1,
+        "symbol-sort-key": 1,
+        "text-field": ["step", ["zoom"], "", 8.5, ["get", "name"]],
+        "text-font": ["Noto Sans Bold"],
+        "text-size": 12.5,
+        "text-offset": [0, 0.3],
+        "text-anchor": "top",
+        "text-optional": true,
+        "text-max-width": 9,
+      },
+      paint: {
+        "text-color": ["match", ["get", "emirate"], ...Object.entries(EMIRATES).flatMap(([k, e]) => [k, t.label(e.color)]), t.planeText],
+        "text-halo-color": t.halo,
+        "text-halo-width": 1.5,
+      },
+    });
     applySecretFilter();
 
     // Flights (always on top)
@@ -659,6 +743,13 @@
       const f = e.features && e.features[0];
       if (f) selectFlight(f.properties.hex);
     });
+    map.on("click", "sights", (e) => {
+      if (picking) return;
+      const f = e.features && e.features[0];
+      if (f) selectSecret(f.properties.id);
+    });
+    map.on("mouseenter", "sights", () => (map.getCanvas().style.cursor = "pointer"));
+    map.on("mouseleave", "sights", () => (map.getCanvas().style.cursor = ""));
     map.on("click", "secrets", (e) => {
       if (picking) return;
       const f = e.features && e.features[0];
@@ -686,7 +777,7 @@
     map.on("mouseleave", "flights", () => (map.getCanvas().style.cursor = ""));
     map.on("click", (e) => {
       if (picking) return;
-      const hits = map.queryRenderedFeatures(e.point, { layers: ["flights", "secrets", "trip-stops", "route-hit", "route-heads"].filter((l) => map.getLayer(l)) });
+      const hits = map.queryRenderedFeatures(e.point, { layers: ["flights", "sights", "secrets", "trip-stops", "route-hit", "route-heads"].filter((l) => map.getLayer(l)) });
       if (hits.length || state.playing) return;
       if (state.trail) { selectTrail(null); return; }
       if (state.selected) selectFlight(null);
@@ -773,7 +864,9 @@
     applySecretFilter();
     applyTripDay();
     applyRouteLayers();
-    if (!state.on.secrets && state.secret) selectSecret(null);
+    if (map.getLayer("sights")) map.setLayoutProperty("sights", "visibility", state.on.sights ? "visible" : "none");
+    const sel = state.secret && findPlace(state.secret);
+    if (sel && !state.on[sel.kind ? "sights" : "secrets"]) selectSecret(null);
     showRadarFrame(state.radar.idx);
     $("#radar-player").classList.toggle("disabled", !state.on.radar);
     if (!state.on.radar) stopRadar();
@@ -1417,7 +1510,7 @@
 
   function selectSecret(id) {
     if (state.route) clearRoute(false);
-    const x = state.secrets.find((s) => s.id === id) || null;
+    const x = id ? findPlace(id) : null;
     if (x) {
       if (state.selected) { state.selected = null; }
       if (state.city) { state.city = null; updateCityMarkers(); document.querySelectorAll(".city.active").forEach((el) => el.classList.remove("active")); }
@@ -1426,11 +1519,12 @@
     showPeek(x ? "secret" : "main");
     document.querySelectorAll(".secret-item").forEach((el) => el.classList.toggle("active", el.dataset.id === state.secret));
     if (!x) return;
+    if (x.kind && !state.on.sights) toggleLayer("sights");
     const e = EMIRATES[x.emirate];
     const box = $("#peek-secret");
     box.style.setProperty("--c", e.color);
-    $("#sp-badge").innerHTML = tagIcon(x.tag);
-    $("#sp-tag").textContent = `${TAGS[x.tag].label} · ${e.name}` + (x.km ? ` · ${x.km} km · ${x.level}` : "");
+    $("#sp-badge").innerHTML = placeIcon(x);
+    $("#sp-tag").textContent = `${placeLabel(x)} · ${e.name}` + (x.km ? ` · ${x.km} km · ${x.level}` : "");
     $("#sp-name").textContent = x.name;
     $("#sp-blurb").textContent = x.blurb;
     $("#sp-tip").textContent = x.tip;
@@ -1447,11 +1541,40 @@
     if (state.secretTag) f.push(["==", ["get", "tag"], state.secretTag]);
     if (state.trip) f.push(["!", ["in", ["get", "id"], ["literal", state.trip.ids]]]);
     map.setFilter("secrets", f.length ? ["all", ...f] : null);
+    if (map.getLayer("sights")) {
+      const g = [];
+      if (state.sightKind) g.push(["==", ["get", "kind"], state.sightKind]);
+      if (state.trip) g.push(["!", ["in", ["get", "id"], ["literal", state.trip.ids]]]);
+      map.setFilter("sights", g.length ? ["all", ...g] : null);
+    }
+  }
+
+  function renderSightList() {
+    $("#sight-section").hidden = !state.sights.length;
+    const have = new Set(state.sights.map((x) => x.kind));
+    const kinds = $("#sight-kinds");
+    kinds.innerHTML = [["", "All"], ...Object.entries(SIGHT_KINDS).filter(([k]) => have.has(k)).map(([k, v]) => [k, v.label])]
+      .map(([k, label]) => `<button class="stag" data-kind="${k}" aria-pressed="${(state.sightKind || "") === k}">${k ? svgIcon(SIGHT_KINDS[k].d) : ""}<span>${label}</span></button>`).join("");
+    kinds.querySelectorAll(".stag").forEach((b) => b.addEventListener("click", () => {
+      state.sightKind = b.dataset.kind || null;
+      if (!state.on.sights) toggleLayer("sights");
+      applySecretFilter();
+      renderSightList();
+    }));
+    const list = state.sights.filter((x) => !state.sightKind || x.kind === state.sightKind);
+    $("#sight-list").innerHTML = list.map((x) => {
+      const e = EMIRATES[x.emirate];
+      return `<button class="secret-item sight-item${state.secret === x.id ? " active" : ""}" data-id="${x.id}" style="--c:${e.color}">
+        <span class="si-badge">${placeIcon(x)}</span>
+        <span class="si-text"><b>${x.name}</b><span>${e.name} · ${placeLabel(x)}</span></span>
+      </button>`;
+    }).join("");
+    $("#sight-list").querySelectorAll(".secret-item").forEach((b) => b.addEventListener("click", () => selectSecret(b.dataset.id)));
   }
 
   function renderSecretList() {
     const tags = $("#secret-tags");
-    tags.innerHTML = [["", "All"], ...Object.entries(TAGS).filter(([k]) => k !== "trail" || FEAT.trails).map(([k, v]) => [k, v.label])]
+    tags.innerHTML = [["", "All"], ...Object.entries(TAGS).filter(([k]) => k !== "sight" && (k !== "trail" || FEAT.trails)).map(([k, v]) => [k, v.label])]
       .map(([k, label]) => `<button class="stag" data-tag="${k}" aria-pressed="${(state.secretTag || "") === k}">${k ? tagIcon(k) : ""}<span>${label}</span></button>`).join("");
     tags.querySelectorAll(".stag").forEach((b) => b.addEventListener("click", () => {
       state.secretTag = b.dataset.tag || null;
@@ -1505,7 +1628,7 @@
   const fmtDist = (m) => (m < 950 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(m < 20000 ? 1 : 0)} km`);
 
   async function startDirections(target, mode = "car") {
-    const x = typeof target === "object" ? target : state.secrets.find((s) => s.id === target);
+    const x = typeof target === "object" ? target : findPlace(target);
     if (!x) return;
     const color = x.color || EMIRATES[x.emirate].color;
     state.route = { id: x.id, mode, geojson: null, target: x };
@@ -2045,6 +2168,7 @@
 
   // ---------- Trip planner ----------
   const TRIP_TYPES = [
+    { id: "sight", label: "Must-see sights", sub: "Landmarks, museums, mosques", c: "#E8577E" },
     { id: "spooky", label: "Spooky & abandoned", sub: "Ghost villages, empty palaces", c: "#9467CC" },
     { id: "nature", label: "Wild nature", sub: "Wadis, mangroves, reefs", c: "#3FA45B" },
     { id: "trail", label: "Trails & hikes", sub: "Mountain and desert paths", c: "#D9952B" },
@@ -2066,7 +2190,7 @@
     { id: "hajar", name: "Hatta & the Hajar", c: [56.0, 24.95] },
     { id: "east", name: "The east coast", c: [56.32, 25.35] },
   ];
-  const DWELL_H = { spooky: 1, nature: 1.5, history: 1.25, local: 1.5, view: 1, fact: 0.75, trail: 2 };
+  const DWELL_H = { sight: 1.5, spooky: 1, nature: 1.5, history: 1.25, local: 1.5, view: 1, fact: 0.75, trail: 2 };
   const regionOf = (x) => REGIONS.reduce((b, r) => (hav([x.lon, x.lat], r.c) < hav([x.lon, x.lat], b.c) ? r : b), REGIONS[0]);
 
   let plan = { types: ["nature", "trail"], days: 3, pace: 3 };
@@ -2079,7 +2203,7 @@
 
   function renderPlanner() {
     if (!FEAT.trails) plan.types = plan.types.filter((t) => t !== "trail");
-    $("#pl-types").innerHTML = TRIP_TYPES.filter((t) => t.id !== "trail" || FEAT.trails).map((t) =>
+    $("#pl-types").innerHTML = TRIP_TYPES.filter((t) => (t.id !== "trail" || FEAT.trails) && (t.id !== "sight" || FEAT.sights)).map((t) =>
       `<button class="pl-type${t.wide ? " wide" : ""}" data-id="${t.id}" style="--c:${t.c}" aria-pressed="${plan.types.includes(t.id)}">
         <i>${tagIcon(t.id === "all" ? "fact" : t.id)}</i><span><b>${t.label}</b><span>${t.sub}</span></span></button>`).join("");
     $("#pl-types").querySelectorAll(".pl-type").forEach((b) => b.addEventListener("click", () => {
@@ -2115,7 +2239,7 @@
   $("#pl-go").addEventListener("click", async () => {
     const btn = $("#pl-go");
     btn.disabled = true; btn.textContent = "Mapping it out…";
-    await secretsReady;
+    await Promise.all([secretsReady, sightsReady]);
     const origin = await getOrigin();
     const trip = buildTrip(plan, origin);
     btn.disabled = false; renderPlanner();
@@ -2140,8 +2264,9 @@
   function buildTrip(p, origin) {
     const all = p.types.includes("all");
     const want = (x) => (all ? true : p.types.includes(x.tag));
-    const pool = state.secrets.filter(want);
-    const extra = state.secrets.filter((x) => !want(x) && x.tag !== "fact");
+    const places = [...state.secrets, ...state.sights];
+    const pool = places.filter(want);
+    const extra = places.filter((x) => !want(x) && x.tag !== "fact");
     const used = new Set();
     const left = (list, rid) => list.filter((x) => !used.has(x.id) && (!rid || regionOf(x).id === rid));
     const days = [];
@@ -2330,7 +2455,7 @@
             ${s.rows.map((r, k) => `
               <li class="tl-drive"><i></i>${DRIVE_SVG}&nbsp;${fmtDur(r.legS)} · ${fmtDist(r.legKm * 1000)}</li>
               <li><button class="tl-stop" data-id="${r.x.id}"><span class="tl-time">${fmtClock(r.arrive)}</span><span class="tl-num">${k + 1}</span>
-                <span class="tl-body"><b>${escapeHtml(r.x.name)}</b><span>${TAGS[r.x.tag].label}${r.x._bonus ? " · bonus" : ""} · about ${dwellH(r.x)} h${r.x.km ? ` · ${r.x.km} km ${r.x.level.toLowerCase()}` : ""}</span>
+                <span class="tl-body"><b>${escapeHtml(r.x.name)}</b><span>${placeLabel(r.x)}${r.x._bonus ? " · bonus" : ""} · about ${dwellH(r.x)} h${r.x.km ? ` · ${r.x.km} km ${r.x.level.toLowerCase()}` : ""}</span>
                 <span class="tl-tip">${escapeHtml(r.x.tip)}</span></span></button></li>`).join("")}
           </ol>
           ${last && n > 1 ? "" : `<div class="tl-sleep">${SLEEP_SVG}${last ? "Head home, or" : "Sleep"} near ${sleep.name}</div>`}

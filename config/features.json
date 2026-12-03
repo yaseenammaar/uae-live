@@ -6,6 +6,7 @@
     "clouds": true,
     "flights": true,
     "traffic": true,
+    "sights": true,
     "secrets": true,
     "trails": true,
     "offroad": true,
