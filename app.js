@@ -75,14 +75,14 @@
     dark: {
       style: "https://tiles.openfreemap.org/styles/dark",
       bg: "#1b1e28", water: "#0f2337", land: "#20232e", boundary: "#6b7089",
-      mask: ["#05060a", 0.45], fill: 0.42, ink: "rgba(255,255,255,0.32)",
+      fog: "#07080c", fill: 0.42, ink: "rgba(255,255,255,0.32)",
       label: (c) => mix(c, "#ffffff", 0.45), halo: "rgba(10,12,18,0.85)",
       planeText: "#d6dbe4", planeHalo: "rgba(0,0,0,0.8)", selected: "#ffffff", outline: "rgba(255,255,255,0.55)",
     },
     light: {
       style: "https://tiles.openfreemap.org/styles/positron",
       bg: "#f2eee6", water: "#b9d9f0", land: "#ece7dc", boundary: "#9a9fae",
-      mask: ["#ffffff", 0.5], fill: 0.5, ink: "rgba(0,0,0,0.16)",
+      fog: "#1c1e24", fill: 0.5, ink: "rgba(0,0,0,0.16)",
       label: (c) => mix(c, "#000000", 0.4), halo: "rgba(255,255,255,0.9)",
       planeText: "#2a2d36", planeHalo: "rgba(255,255,255,0.9)", selected: "#111111", outline: "rgba(255,255,255,0.9)",
     },
@@ -250,6 +250,8 @@
     fitBoundsOptions: { padding: initialPadding() },
     attributionControl: false,
     maxPitch: 60,
+    minZoom: 5.5,
+    maxBounds: [[48.8, 20.2], [59.3, 28.6]],
     dragRotate: true,
     pitchWithRotate: false,
     fadeDuration: 150,
@@ -352,36 +354,83 @@
     })) };
   }
 
-  // Rough outline of the UAE (land + near islands) used for the soft mask.
-  const UAE_OUTLINE = [[51.58, 24.05], [51.6, 24.3], [52.3, 24.55], [54.2, 25.25], [55.5, 25.75], [56.0, 26.1], [56.1, 26.1],
-    [56.4, 25.65], [56.38, 25.1], [56.25, 24.8], [55.95, 24.0], [55.5, 23.0], [55.2, 22.7], [52.6, 22.63]];
-  function convexHull(pts) {
-    const p = [...pts].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-    const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
-    const lo = [], hi = [];
-    for (const q of p) { while (lo.length > 1 && cross(lo.at(-2), lo.at(-1), q) <= 0) lo.pop(); lo.push(q); }
-    for (const q of p.reverse()) { while (hi.length > 1 && cross(hi.at(-2), hi.at(-1), q) <= 0) hi.pop(); hi.push(q); }
-    return lo.slice(0, -1).concat(hi.slice(0, -1));
-  }
-  // The outline grown by r degrees with round corners (hull of circles around each vertex).
-  function grow(r) {
-    const pts = [];
-    for (const [x, y] of UAE_OUTLINE) {
-      const k = 1 / Math.cos((y * Math.PI) / 180);
-      for (let i = 0; i < 20; i++) { const a = (i / 20) * Math.PI * 2; pts.push([x + Math.cos(a) * r * k, y + Math.sin(a) * r]); }
+  // Fog of war: everything beyond the UAE is unexplored. Clear inside the real border, then the fog
+  // thickens smoothly and is fully opaque ~50 km out (drawn once on a canvas in mercator space).
+  const FOG_BOX = [49.5, 20.6, 58.6, 28.2]; // w, s, e, n
+  const FOG_KM = 50;
+  const mercY = (lat) => Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360));
+  const fogCache = {};
+  function fogImage(color) {
+    const key = color + (emiratesData ? ":full" : ":empty");
+    if (fogCache[key]) return fogCache[key];
+    const [w, s, e, n] = FOG_BOX;
+    const W = 1400;
+    const pxPerRad = W / (((e - w) * Math.PI) / 180);
+    const H = Math.round((mercY(n) - mercY(s)) * pxPerRad);
+    const kmPerPx = ((e - w) * 111.32 * Math.cos((24.3 * Math.PI) / 180)) / W;
+    const canvas = () => Object.assign(document.createElement("canvas"), { width: W, height: H });
+    const cv = canvas(), ctx = cv.getContext("2d");
+    ctx.fillStyle = color;
+    ctx.fillRect(0, 0, W, H);
+    if (emiratesData) {
+      const path = new Path2D();
+      const ring = (r) => r.forEach(([x, y], i) => {
+        const px = ((x - w) / (e - w)) * W, py = (mercY(n) - mercY(y)) * pxPerRad;
+        i ? path.lineTo(px, py) : path.moveTo(px, py);
+      });
+      for (const f of emiratesData.features) {
+        const g = f.geometry;
+        const polys = g.type === "Polygon" ? [g.coordinates] : g.type === "MultiPolygon" ? g.coordinates : [];
+        polys.forEach((p) => p.forEach(ring));
+      }
+      // "Explored" mask: solid inside the border, then concentric strokes that each add a little,
+      // so what's left of the fog follows a smoothstep out to the edge.
+      const blurKm = 9, reach = FOG_KM - blurKm;
+      const mv = canvas(), m = mv.getContext("2d");
+      m.fillStyle = m.strokeStyle = "#000";
+      m.lineJoin = m.lineCap = "round";
+      m.fill(path);
+      const N = 40, ease = (u) => u * u * (3 - 2 * u);
+      const left = (j) => (j > N ? 1 : ease((j - 1) / N)); // fog left at the inner edge of band j
+      for (let j = N; j >= 1; j--) {
+        const a = 1 - left(j) / left(j + 1);
+        if (a <= 0) continue;
+        m.globalAlpha = a;
+        m.lineWidth = (2 * reach * j) / N / kmPerPx;
+        m.stroke(path);
+      }
+      // Soften the scalloped halos around islands into one glow (where the browser supports it).
+      ctx.globalCompositeOperation = "destination-out";
+      if ("filter" in ctx) ctx.filter = `blur(${(blurKm / kmPerPx).toFixed(1)}px)`;
+      ctx.drawImage(mv, 0, 0);
+      ctx.filter = "none";
+      ctx.globalCompositeOperation = "source-over";
     }
-    const h = convexHull(pts);
-    // Holes wind opposite to the outer ring.
-    return [...h.reverse(), h[0]];
+    return (fogCache[key] = cv.toDataURL());
   }
-  function focusMask(target) {
-    const N = 12;
-    const a = 1 - Math.pow(1 - target, 1 / N); // N stacked layers add up to `target`
-    const world = [[-180, -85], [180, -85], [180, 85], [-180, 85], [-180, -85]];
-    return { type: "FeatureCollection", features: Array.from({ length: N }, (_, i) => ({
-      type: "Feature", properties: { a },
-      geometry: { type: "Polygon", coordinates: [world, grow(0.12 + i * 0.1)] },
-    })) };
+  const FOG_CORNERS = [[FOG_BOX[0], FOG_BOX[3]], [FOG_BOX[2], FOG_BOX[3]], [FOG_BOX[2], FOG_BOX[1]], [FOG_BOX[0], FOG_BOX[1]]];
+  function fogOutside() {
+    const [w, s, e, n] = FOG_BOX;
+    return { type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [
+      [[-180, -85], [180, -85], [180, 85], [-180, 85], [-180, -85]],
+      [[w, s], [w, n], [e, n], [e, s], [w, s]],
+    ] } };
+  }
+  function addFog(t) {
+    map.addSource("fog-out", { type: "geojson", data: fogOutside() });
+    map.addLayer({ id: "fog-out", type: "fill", source: "fog-out", paint: { "fill-color": t.fog, "fill-antialias": false } });
+    map.addSource("fog", { type: "image", url: fogImage(t.fog), coordinates: FOG_CORNERS });
+    map.addLayer({ id: "fog", type: "raster", source: "fog", paint: { "raster-fade-duration": 0, "raster-resampling": "linear" } });
+  }
+  function refreshFog() {
+    const src = map.getSource("fog");
+    if (!src) return;
+    const url = fogImage(T().fog);
+    if (src.url === url) return;
+    // Swapping the image mid-load aborts the first fetch, so wait for it to settle.
+    // (The map rarely goes idle while routes animate, so just retry shortly.)
+    if (!map.isSourceLoaded("fog")) return void setTimeout(refreshFog, 250);
+    src.updateImage({ url, coordinates: FOG_CORNERS });
   }
 
   function circlePoly(lon, lat, km, n = 64) {
@@ -398,6 +447,7 @@
     d.features.push(circlePoly(ALAIN_OASIS.lon, ALAIN_OASIS.lat, ALAIN_OASIS.km));
     emiratesData = d;
     if (map.getSource("emirates")) map.getSource("emirates").setData(d);
+    refreshFog();
   }).catch(() => toast("Couldn't load emirate shapes"));
 
   const byId = (fn) => ["match", ["get", "id"], ...Object.entries(EMIRATES).flatMap(([k, e]) => [k, fn(e, k)]), "#888888"];
@@ -416,9 +466,6 @@
     }
     if (!map.hasImage("plane")) map.addImage("plane", makePlaneIcon(), { sdf: true, pixelRatio: 2 });
 
-    // Dim the world outside the UAE, fading in softly with distance (stacked rounded rings, no hard edge)
-    map.addSource("focus", { type: "geojson", data: focusMask(t.mask[1]) });
-    map.addLayer({ id: "focus", type: "fill", source: "focus", paint: { "fill-color": t.mask[0], "fill-opacity": ["get", "a"], "fill-antialias": false } }, beforeLabels);
 
     // Emirates: colour fill + doodle pattern + outline
     map.addSource("emirates", { type: "geojson", data: emiratesData || emptyFC() });
@@ -599,6 +646,8 @@
       },
     });
 
+    // Fog of war over everything, so nothing outside the UAE shows through (labels, planes, routes).
+    addFog(t);
     applyLayers();
   }
 
