@@ -1112,6 +1112,7 @@
     $("#peek-city").hidden = which !== "city";
     $("#peek-secret").hidden = which !== "secret";
     $("#peek-route").hidden = which !== "route";
+    if (which !== "secret" && holo) hideHolo();
     $("#peek-trail").hidden = which !== "trail";
     if (which !== "trail" && which !== "route" && state.trail) { stopPlay(); state.trail = null; applyRouteLayers(); renderTrailList(); }
     measurePeek();
@@ -1529,10 +1530,43 @@
     $("#sp-blurb").textContent = x.blurb;
     $("#sp-tip").textContent = x.tip;
     $("#sp-approx").hidden = !x.approx;
+    const art = $("#sp-art");
+    art.hidden = !x.art;
+    if (x.art) { art.querySelector("img").src = x.art; art.querySelector("img").alt = `Illustration of ${x.name}`; }
+    art.classList.toggle("has-holo", !!x.holo);
+    if (x.holo) setTimeout(() => { if (state.secret === x.id) showHolo(x); }, 700);
     if (sheet.state !== "peek") setSheet("peek"); else measurePeek();
-    map.flyTo({ center: [x.lon, x.lat], zoom: Math.max(map.getZoom(), 10.5), speed: 1.4, curve: 1.3, padding: sheetPadding(), essential: true });
+    // Landmarks with a hologram sit lower in view so the tower has room to rise above them.
+    const pad = sheetPadding();
+    map.flyTo({ center: [x.lon, x.lat], zoom: Math.max(map.getZoom(), 10.5), speed: 1.4, curve: 1.3, padding: pad, essential: true });
     if (navigator.vibrate) navigator.vibrate(8);
   }
+
+  // ---------- Holograms (full-screen 3D landmark viewer; holo.js loads three.js on demand) ----------
+  let holo = null;
+  async function showHolo(x) {
+    if (!x || !x.holo || holo) return;
+    const h = (holo = { id: x.id, api: null });
+    try {
+      const mod = await import("./holo.js");
+      if (holo !== h) return;
+      h.api = mod.openHologram({ model: x.holo, onClose: () => { if (holo === h) holo = null; } });
+    } catch (err) {
+      if (holo === h) holo = null;
+      toast("Couldn't load the 3D view");
+    }
+  }
+  function hideHolo() {
+    if (!holo) return;
+    const h = holo;
+    holo = null;
+    if (h.api) h.api.close();
+  }
+  $("#sp-art").addEventListener("click", (e) => {
+    e.stopPropagation();
+    const x = state.secret && findPlace(state.secret);
+    if (x && x.holo) showHolo(x);
+  });
   $("#sp-close").addEventListener("click", (e) => { e.stopPropagation(); selectSecret(null); });
 
   function applySecretFilter() {
