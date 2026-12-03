@@ -1737,7 +1737,7 @@
       }
       picks = orderStops(cur, picks);
       // Keep each day to roughly 08:30–18:30: drop the longest extra stop until it fits.
-      while (picks.length > 1 && schedule({ from: cur, stops: picks }).end > 18.75) {
+      while (picks.length > 1 && schedule({ from: cur, stops: picks }).end > 18) {
         const drop = picks.slice(1).reduce((a, b) => (dwellH(b) > dwellH(a) ? b : a));
         picks = picks.filter((x) => x !== drop);
       }
