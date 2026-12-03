@@ -275,7 +275,10 @@
   });
   map.touchZoomRotate.enableRotation();
   if (location.hostname === "localhost") window.__map = map; // handy for debugging in devtools
-  map.addControl(new maplibregl.AttributionControl({ compact: true }), "top-left");
+  map.addControl(new maplibregl.AttributionControl({
+    compact: true,
+    customAttribution: '3D Museum of the Future: <a href="https://sketchfab.com/3d-models/dubai-museum-of-the-future-33e4c147f2a64cfe8815fac185a6c089" target="_blank" rel="noopener">model</a> by <a href="https://sketchfab.com/mdsamiurr05" target="_blank" rel="noopener">mdsamiurr05</a>, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a> (resized and fitted)',
+  }), "top-left");
   // Start the compact attribution collapsed (just the ⓘ) so it doesn't cover the map.
   // MapLibre re-expands it whenever sources change; keep it shut unless the user opened it.
   map.once("load", () => {
@@ -385,7 +388,37 @@
     state.sights = FEAT.sights ? list.map((x) => ({ ...x, tag: "sight" })) : [];
     if (map.getSource("sights")) map.getSource("sights").setData(sightsFC());
     renderSightList();
+    maybeModels();
   }).catch(() => toast("Couldn't load sights"));
+
+  // ---------- Real 3D landmark models (models.js loads three.js + the glTF on demand) ----------
+  let modelsMod = null;
+  const withModel = () => state.sights.filter((x) => x.model);
+  function maybeModels() {
+    if (modelsMod || !state.on.sights || map.getZoom() < 12.5) return;
+    const b = map.getBounds();
+    if (withModel().some((x) => b.contains([x.model.lon, x.model.lat]))) addModelLayers();
+  }
+  async function addModelLayers() {
+    if (!modelsMod) modelsMod = import("./models.js");
+    try {
+      const mod = await modelsMod;
+      for (const x of withModel()) {
+        const id = "model-" + x.id;
+        if (!map.getLayer(id)) map.addLayer(mod.modelLayer(map, id, x.model), map.getLayer("sights") ? "sights" : undefined);
+        map.setLayoutProperty(id, "visibility", state.on.sights ? "visible" : "none");
+      }
+    } catch (err) {
+      modelsMod = null;
+      console.warn("3D models unavailable", err);
+    }
+  }
+  map.on("moveend", maybeModels);
+  // Tapping the building itself opens its card.
+  function modelAt(ll) {
+    if (!modelsMod || map.getZoom() < 14) return null;
+    return withModel().find((x) => hav([ll.lng, ll.lat], [x.model.lon, x.model.lat]) * 1000 < x.model.length * 0.55) || null;
+  }
   function sightsFC() {
     return { type: "FeatureCollection", features: state.sights.map((x) => ({
       type: "Feature",
@@ -732,6 +765,7 @@
 
     // Fog of war over everything, so nothing outside the UAE shows through (labels, planes, routes).
     addFog(t);
+    if (modelsMod) addModelLayers();
     applyLayers();
   }
 
@@ -779,6 +813,8 @@
       if (picking) return;
       const hits = map.queryRenderedFeatures(e.point, { layers: ["flights", "sights", "secrets", "trip-stops", "route-hit", "route-heads"].filter((l) => map.getLayer(l)) });
       if (hits.length || state.playing) return;
+      const mx = modelAt(e.lngLat);
+      if (mx) { selectSecret(mx.id); return; }
       if (state.trail) { selectTrail(null); return; }
       if (state.selected) selectFlight(null);
       else if (state.city) selectCity(null);
@@ -865,6 +901,8 @@
     applyTripDay();
     applyRouteLayers();
     if (map.getLayer("sights")) map.setLayoutProperty("sights", "visibility", state.on.sights ? "visible" : "none");
+    for (const x of state.sights) if (x.model && map.getLayer("model-" + x.id)) map.setLayoutProperty("model-" + x.id, "visibility", state.on.sights ? "visible" : "none");
+    if (state.on.sights) maybeModels();
     const sel = state.secret && findPlace(state.secret);
     if (sel && !state.on[sel.kind ? "sights" : "secrets"]) selectSecret(null);
     showRadarFrame(state.radar.idx);
@@ -1530,7 +1568,12 @@
     $("#sp-tip").textContent = x.tip;
     $("#sp-approx").hidden = !x.approx;
     if (sheet.state !== "peek") setSheet("peek"); else measurePeek();
-    map.flyTo({ center: [x.lon, x.lat], zoom: Math.max(map.getZoom(), 10.5), speed: 1.4, curve: 1.3, padding: sheetPadding(), essential: true });
+    if (x.model) {
+      // Swing round and tilt so the building is seen side-on in 3D.
+      map.flyTo({ center: [x.model.lon, x.model.lat], zoom: 16.6, pitch: 48, bearing: x.model.view ?? 0, speed: 1.2, curve: 1.4, padding: sheetPadding(), essential: true });
+    } else {
+      map.flyTo({ center: [x.lon, x.lat], zoom: Math.max(map.getZoom(), 10.5), speed: 1.4, curve: 1.3, padding: sheetPadding(), essential: true });
+    }
     if (navigator.vibrate) navigator.vibrate(8);
   }
 

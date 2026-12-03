@@ -43,6 +43,7 @@ No build step and no npm. The server is Python's standard library only.
 | Base map | OpenFreeMap (dark and light) | Free, no key. |
 | Secrets & trails | `data/secrets.json` | Hand-picked from resident roundups. Many pins are approximate. |
 | Sights | `data/sights.json` | Major monuments and attractions. Pins marked approx are close, not exact. |
+| 3D Museum of the Future | `models/museum-of-the-future/` | "dubai museum of the future" by mdsamiurr05 on Sketchfab, CC BY 4.0. Textures resized; scaled to the real 139 × 39 × 77 m and placed on its OpenStreetMap footprint. |
 | Directions & trips | FOSSGIS OSRM (routing.openstreetmap.de) | OpenStreetMap routing, no live traffic. Trips group stops by region and keep each day to roughly 08:30–18:30. |
 
 Open-Meteo is free for non-commercial use only. RainViewer's free tier is for personal use only. Check both before launching publicly.
